@@ -1,56 +1,98 @@
-# Welcome to your Expo app 👋
+# Mocha
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Mocha is a self-scan checkout prototype for a small unattended store. You scan what you take, you leave, and you get time to fix a mistake before you are charged.
 
-## Get started
+It is an Expo (React Native) app with a Supabase backend and Stripe in test mode.
 
-1. Install dependencies
+## The problem
 
-   ```bash
-   npm install
-   ```
+I was charged $35 for a $5 energy drink at a campus Just Walk Out store. It took 2.5 weeks to get it fixed.
 
-2. Start the app
+Mocha catches a mistake before the charge, not after.
 
-   ```bash
-   npx expo start
-   ```
+## How it works
 
-In the output, you'll find options to open the app in a
+1. **Scan.** Each scanned item gets its own Stripe PaymentIntent with `capture_method: manual`. This is a hold, not a charge.
+2. **Exit.** Leaving the store moves the cart to `pending_capture`. This starts a 10 minute correction window. The length is `CORRECTION_WINDOW_MS` in `src/config.ts`.
+3. **Correct.** During the window, one scan can be voided (`correctScan`) or the whole cart can be disputed (`flagDispute`). Both cancel the hold instead of capturing it.
+4. **Capture.** After the window, the remaining holds are captured and the cart becomes `settled`.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+Cart status only moves one way:
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+open -> pending_capture -> settled
+                        -> disputed
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+`src/server/cartService.ts` enforces this. A Postgres trigger in migration 0001 blocks any other change.
 
-### Other setup steps
+Each hold is captured once. If a capture fails partway through a cart, the next sweep skips the holds that were already captured and retries the rest.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Walking back into the store during the window does not reopen the cart or extend the window.
 
-## Learn more
+## Architecture
 
-To learn more about developing your project with Expo, look at the following resources:
+- **App** (`src/app`, `src/lib`). It scans barcodes with the camera and watches for the exit with OS geofencing. It never calls Stripe. It calls the backend through `src/lib/backendClient.ts`.
+- **Cart logic** (`src/server/cartService.ts`). This holds all the cart rules. It depends on interfaces, not on Stripe or Supabase directly.
+- **Payments** (`src/server/paymentGateway.ts`). `PaymentGateway` is the interface. `stripeGateway.ts` is the Stripe implementation. `testing/fakePaymentGateway.ts` is the in-memory fake used by tests.
+- **Database** (`supabase/migrations`). Supabase Postgres stores items, carts, cart items, exit events, and disputes.
+- **Edge Functions** (`supabase/functions`). These are thin HTTP handlers. They reuse the same `cartService.ts` that the tests run.
+- **Row level security.** RLS is on for all five tables. The anon key can only read `items`. All other access goes through the Edge Functions.
+- **Capture job.** A `pg_cron` job in migration 0002 calls the `capture-sweep` function every minute. The sweep captures carts whose window has closed. If one cart fails, it logs the error and continues with the others.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Testing
 
-## Join the community
+`npm test` runs the Jest tests. They use in-memory fakes, so they need no network and no keys.
 
-Join our community of developers creating universal apps.
+The replayer in `replayer/` runs scripted scan, exit, and capture events through the real cart logic. `npm run replay` prints the result of each scenario:
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+| Scenario | What it checks |
+| --- | --- |
+| `scan-small-item-set` | Every scan creates its own hold. |
+| `exit-then-return` | Coming back does not reopen the cart or delay the capture. |
+| `goodwin-hall` | A double scan is voided before capture. |
+| `dispute-cancels-in-window` | A dispute cancels the hold. |
+| `capture-then-dispute` | A settled cart cannot be disputed. |
+| `capture-retry` | A failed capture is retried without capturing anything twice. |
+
+`goodwinHall` is the permanent regression test for the bug that started this project. One drink is scanned twice, the extra scan is voided, and only one is charged. It must never be deleted, skipped, or weakened.
+
+`scripts/replay-live.ts` runs live versions of the first five scenarios against a real Supabase project and Stripe test mode. It needs a deployed backend and a filled in `.env`:
+
+```bash
+node --env-file=.env --import tsx scripts/replay-live.ts
+```
+
+## Limitations
+
+- Stripe runs in test mode only. The code refuses live secret keys.
+- Every cart uses one shared test Customer and PaymentMethod. There are no user accounts and no way to add a card.
+- The app has no screen for voiding a single scan yet. The backend supports it, but the app can only flag the whole cart.
+- The store geofence is a placeholder at 0,0. Set the real location in `src/config.ts`.
+- Android geofencing does not register on the emulator. Development builds have a "Simulate exit (dev only)" button that sends the same exit event.
+- Mocha does not detect items that were never scanned. It is not a theft prevention system.
+
+## Local setup
+
+You need Node.js and the Android SDK, with an emulator or a device.
+
+```bash
+npm ci
+cp .env.example .env
+```
+
+Fill in `.env` with your Supabase project values and Stripe test-mode keys. Never use live keys.
+
+```bash
+npm test
+npm run replay
+npx expo run:android
+```
+
+Expo Go won't work, because the app needs background geofencing. Use the native build from `expo run:android`.
+
+The tests and the replayer work without a backend. Scanning in the app needs a Supabase project with the migrations, seed data, Edge Functions, and function secrets in place. The secrets are set by `scripts/deploy-secrets.js`. Migration 0002 contains a hardcoded project URL, so change it if you use your own project.
+
+## Demo
+
+![Mocha demo](docs/demo.gif)
