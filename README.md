@@ -1,5 +1,7 @@
 # Mocha
 
+[![Test](https://github.com/harshdama2008/mocha/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/harshdama2008/mocha/actions/workflows/test.yml)
+
 Mocha is a self-scan checkout prototype for a small unattended store. You scan what you take, you leave, and you get time to fix a mistake before you are charged.
 
 It is an Expo (React Native) app with a Supabase backend and Stripe in test mode.
@@ -100,3 +102,5 @@ The tests and the replayer work without a backend. Scanning in the app needs a S
 ## Demo
 
 ![Mocha demo](docs/demo.gif)
+
+Recorded on the Android emulator, using the dev-only simulate exit button and a shortened correction window.
