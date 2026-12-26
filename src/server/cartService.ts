@@ -123,6 +123,9 @@ export function createCartService(
     const openItems = await store.listCartItems(cartId);
     for (const cartItem of openItems) {
       if (cartItem.stripePaymentIntentId) {
+        // Left over from an earlier attempt that failed partway through the
+        // cart. Capturing it again would throw and block settlement forever.
+        if (await gateway.isCaptured(cartItem.stripePaymentIntentId)) continue;
         await gateway.capture(cartItem.stripePaymentIntentId);
       }
     }
@@ -134,7 +137,13 @@ export function createCartService(
     const due = await store.listCartsDueForCapture(now.toISOString());
     const results: Cart[] = [];
     for (const cart of due) {
-      results.push(await captureIfDue(cart.id, now));
+      // One cart's failure must not hold up the rest. It stays
+      // pending_capture, so the next sweep retries it.
+      try {
+        results.push(await captureIfDue(cart.id, now));
+      } catch (err) {
+        console.error(`sweepDueCaptures: cart ${cart.id} failed, will retry next sweep`, err);
+      }
     }
     return results;
   }

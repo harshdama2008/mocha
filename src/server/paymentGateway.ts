@@ -19,6 +19,8 @@ export interface PaymentGateway {
   authorize(params: AuthorizeParams): Promise<AuthorizedPaymentIntent>;
   /** Fires at most once per PaymentIntent; callers enforce the "exactly once". */
   capture(paymentIntentId: string): Promise<void>;
+  /** Whether this PaymentIntent was already captured, so a retried sweep can skip it. */
+  isCaptured(paymentIntentId: string): Promise<boolean>;
   /** Used for pre-capture corrections (Goodwin Hall) and disputes. */
   cancel(paymentIntentId: string): Promise<void>;
 }

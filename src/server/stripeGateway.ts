@@ -23,6 +23,13 @@ export const stripeGateway: PaymentGateway = {
     await stripe.paymentIntents.capture(paymentIntentId);
   },
 
+  async isCaptured(paymentIntentId: string): Promise<boolean> {
+    const stripe = getStripeClient();
+    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    // A manual-capture PaymentIntent only reaches 'succeeded' by being captured.
+    return intent.status === 'succeeded';
+  },
+
   async cancel(paymentIntentId: string): Promise<void> {
     const stripe = getStripeClient();
     await stripe.paymentIntents.cancel(paymentIntentId);

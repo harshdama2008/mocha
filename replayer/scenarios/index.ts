@@ -1,4 +1,5 @@
 import type { ReplayScenario } from '../engine';
+import { captureRetryScenario } from './captureRetry';
 import { captureThenDisputeScenario } from './captureThenDispute';
 import { disputeCancelsInWindowScenario } from './disputeCancelsInWindow';
 import { exitThenReturnScenario } from './exitThenReturn';
@@ -14,9 +15,11 @@ export const ALL_SCENARIOS: ReplayScenario[] = [
   goodwinHallScenario,
   disputeCancelsInWindowScenario,
   captureThenDisputeScenario,
+  captureRetryScenario,
 ];
 
 export {
+  captureRetryScenario,
   captureThenDisputeScenario,
   disputeCancelsInWindowScenario,
   exitThenReturnScenario,

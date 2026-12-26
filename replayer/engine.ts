@@ -5,7 +5,11 @@
 // fakes from src/server/testing/, so a scenario here exercises exactly
 // the same code path a deployed backend would.
 import { createCartService, type CartService } from '../src/server/cartService';
-import { createFakePaymentGateway, type FakeIntent } from '../src/server/testing/fakePaymentGateway';
+import {
+  createFakePaymentGateway,
+  type CaptureAttempt,
+  type FakeIntent,
+} from '../src/server/testing/fakePaymentGateway';
 import { createInMemoryStore } from '../src/server/testing/inMemoryStore';
 import type { Cart, CartItem, ExitMethod, Item } from '../src/server/types';
 
@@ -14,7 +18,11 @@ export type ReplayEvent =
   | { type: 'correctLastScan'; at: number }
   | { type: 'exit'; method?: ExitMethod; at: number }
   | { type: 'dispute'; reason: string; at: number }
-  | { type: 'tick'; at: number };
+  | { type: 'tick'; at: number }
+  /** Runs the real cron path (sweepDueCaptures) rather than capturing this one cart directly. */
+  | { type: 'sweep'; at: number }
+  /** Makes the next capture of the last scanned item fail once. */
+  | { type: 'failLastScanCaptureOnce'; at: number };
 
 export interface ReplayScenario {
   name: string;
@@ -30,6 +38,8 @@ export interface ReplayResult {
   /** Every cart_item including voided ones, in scan order. */
   cartItems: CartItem[];
   intents: Map<string, FakeIntent>;
+  /** Every capture call in order, including failed ones. */
+  captureAttempts: CaptureAttempt[];
   /** The live cartService bound to this run's store/gateway, for scenarios that assert a call after the scripted events is rejected (e.g. capture-then-dispute). */
   cartService: CartService;
 }
@@ -70,6 +80,18 @@ export async function runScenario(scenario: ReplayScenario): Promise<ReplayResul
         await cartService.captureIfDue(cart.id, now);
         break;
       }
+      case 'sweep': {
+        await cartService.sweepDueCaptures(now);
+        break;
+      }
+      case 'failLastScanCaptureOnce': {
+        const last = scannedItems[scannedItems.length - 1];
+        if (!last?.stripePaymentIntentId) {
+          throw new Error('replayer: failLastScanCaptureOnce with no prior scan');
+        }
+        gateway.failCaptureOnce(last.stripePaymentIntentId);
+        break;
+      }
       default: {
         const exhaustive: never = event;
         throw new Error(`replayer: unhandled event ${JSON.stringify(exhaustive)}`);
@@ -79,5 +101,11 @@ export async function runScenario(scenario: ReplayScenario): Promise<ReplayResul
 
   const finalCart = await store.getCart(cart.id);
   const finalItems = await store.listCartItems(cart.id, { includeVoided: true });
-  return { cart: finalCart, cartItems: finalItems, intents: gateway.intents, cartService };
+  return {
+    cart: finalCart,
+    cartItems: finalItems,
+    intents: gateway.intents,
+    captureAttempts: gateway.captureAttempts,
+    cartService,
+  };
 }
