@@ -70,6 +70,8 @@ node --env-file=.env --import tsx scripts/replay-live.ts
 - The app has no screen for voiding a single scan yet. The backend supports it, but the app can only flag the whole cart.
 - The store geofence is a placeholder at 0,0. Set the real location in `src/config.ts`.
 - Android geofencing does not register on the emulator. Development builds have a "Simulate exit (dev only)" button that sends the same exit event.
+- A cart whose payment authorization has expired or been canceled will keep failing to capture and will not settle on its own.
+- Flagging a cart after only some of its items were captured can leave it half captured and half canceled.
 - Mocha does not detect items that were never scanned. It is not a theft prevention system.
 
 ## Local setup
