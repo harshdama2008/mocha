@@ -22,7 +22,7 @@ export default function AppTabs() {
 
       <NativeTabs.Trigger name="scan">
         <NativeTabs.Trigger.Label>Scan</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="barcode.viewfinder" />
+        <NativeTabs.Trigger.Icon sf="barcode.viewfinder" md="barcode_scanner" />
       </NativeTabs.Trigger>
     </NativeTabs>
   );
