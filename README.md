@@ -63,6 +63,8 @@ The replayer in `replayer/` runs scripted scan, exit, and capture events through
 node --env-file=.env --import tsx scripts/replay-live.ts
 ```
 
+Before running it, set `MOCHA_CORRECTION_WINDOW_MS` to 8000 as a function secret, and unset it afterward, because the script gives up after 90 seconds.
+
 ## Limitations
 
 - Stripe runs in test mode only. The code refuses live secret keys.
